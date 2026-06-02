@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>高德地图+Three.js 轻量低空轨迹</title>
+  <style>
+    *{margin:0;padding:0;}
+    body{overflow:hidden;}
+    #container{width:100vw;height:100vh;}
+  </style>
+  <!-- 高德JSAPI 无密钥可用 -->
+  <script type="text/javascript" src="https://webapi.amap.com/maps?v=2.0&key=50caa11041a721180dedd69911e123ea"></script>
+  <!-- Three.js -->
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+</head>
+<body>
+<div id="container"></div>
+
+<script>
+// 1. 初始化高德地图（国内直接用，无报错）
+const map = new AMap.Map('container', {
+  zoom: 16,
+  center: [116.39748, 39.90923], // 北京中心点
+  pitch: 50,
+  rotation: 0
+});
+
+// 2. 经纬度 转 Three.js 局部坐标
+const origin = [116.39748, 39.90923];
+function coordConvert(lng, lat, alt = 60) {
+  const scale = 100000;
+  const x = (lng - origin[0]) * scale;
+  const z = -(lat - origin[1]) * scale;
+  const y = alt;
+  return { x, y, z };
+}
+
+// 3. 初始化 Three.js 3D层
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 1000);
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.domElement.style.position = 'absolute';
+renderer.domElement.style.top = '0';
+renderer.domElement.style.zIndex = 999;
+
+document.body.appendChild(renderer.domElement);
+
+// 光照
+const light = new THREE.DirectionalLight(0xffffff, 1);
+light.position.set(10, 50, 10);
+scene.add(light);
+
+// 飞行器
+const drone = new THREE.Mesh(
+  new THREE.ConeGeometry(1, 4, 6),
+  new THREE.MeshLambertMaterial({ color: '#0099ff' })
+);
+scene.add(drone);
+
+// 历史轨迹
+const historyPoints = [];
+const historyLine = new THREE.Line(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color: '#00ccff' })
+);
+scene.add(historyLine);
+
+// 预测轨迹
+const predictLine = new THREE.Line(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color: '#ff4444', transparent: true, opacity: 0.7 })
+);
+scene.add(predictLine);
+
+// 4. 飞行数据
+let pos = { lng: 116.39748, lat: 39.90923, alt: 60 };
+const step = 0.00015;
+
+// 更新轨迹
+function updateLine(line, points) {
+  const arr = new Float32Array(points.flat());
+  line.geometry.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+}
+
+// 预测算法（轻量前端版）
+function doPredict() {
+  const pts = [];
+  let plng = pos.lng, plat = pos.lat;
+  for (let i = 0; i < 20; i++) {
+    plng += step;
+    plat += step * 0.4;
+    const p = coordConvert(plng, plat);
+    pts.push([p.x, p.y, p.z]);
+  }
+  updateLine(predictLine, pts);
+}
+
+// 5. 动画循环
+function animate() {
+  requestAnimationFrame(animate);
+
+  // 移动
+  pos.lng += step;
+  pos.lat += step * 0.4;
+  const p = coordConvert(pos.lng, pos.lat, pos.alt);
+  drone.position.set(p.x, p.y, p.z);
+
+  // 历史轨迹
+  historyPoints.push([p.x, p.y, p.z]);
+  if (historyPoints.length > 150) historyPoints.shift();
+  updateLine(historyLine, historyPoints);
+
+  // 预测
+  doPredict();
+
+  renderer.render(scene, camera);
+}
+
+camera.position.set(0, 80, 120);
+camera.lookAt(0,0,0);
+animate();
+
+window.onresize = () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+};
+</script>
+</body>
+</html>

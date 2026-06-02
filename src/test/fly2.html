@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>高德+Three.js 低空三维轨迹【零报错版】</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; }
+    #map {
+      position: absolute;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+    .three-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 10;
+      pointer-events: none;
+    }
+  </style>
+
+  <script>
+    window._AMapSecurityConfig = {
+      securityJsCode: "b07a51394cf86e2f773caa351ecf1a25"
+    }
+  </script>
+  <script src="https://webapi.amap.com/maps?v=2.0&key=50caa11041a721180dedd69911e123ea"></script>
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+</head>
+<body>
+<div id="map"></div>
+
+<script>
+// ========== 高德地图 ==========
+const map = new AMap.Map('map', {
+  zoom: 15.5,
+  center: [116.39748, 39.90923],
+  pitch: 55,
+  rotation: 15,
+  viewMode: '3D'
+});
+
+// 坐标转换
+const originLng = 116.39748;
+const originLat = 39.90923;
+const scale = 18000;
+
+function lngLatToWorld(lng, lat, alt = 80) {
+  const x = (lng - originLng) * scale;
+  const z = -(lat - originLat) * scale;
+  return new THREE.Vector3(x, alt, z);
+}
+
+// ========== Three.js 三维场景（无控制器，零报错） ==========
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(
+  75, window.innerWidth/window.innerHeight, 0.1, 2000
+);
+const renderer = new THREE.WebGLRenderer({
+  alpha: true,
+  antialias: true
+});
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x000000, 0);
+renderer.domElement.className = "three-canvas";
+document.body.appendChild(renderer.domElement);
+
+// 光照
+const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+dirLight.position.set(50, 100, 50);
+scene.add(ambient, dirLight);
+
+// 飞行器
+const drone = new THREE.Mesh(
+  new THREE.ConeGeometry(1.2, 4, 8),
+  new THREE.MeshLambertMaterial({ color: '#0099ff' })
+);
+scene.add(drone);
+
+// 历史轨迹
+const historyLine = new THREE.Line(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color: '#00ccff' })
+);
+scene.add(historyLine);
+
+// 预测轨迹
+const predictLine = new THREE.Line(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color: '#ff5544', transparent: true, opacity: 0.65 })
+);
+scene.add(predictLine);
+
+// ========== 飞行参数（极慢，不飞出屏幕） ==========
+let droneLng = 116.39748;
+let droneLat = 39.90923;
+const droneAlt = 85;
+const moveStep = 0.000025;
+const latStep = 0.00001;
+
+const historyPoints = [];
+const MAX_HISTORY = 70;
+
+function updateLine(line, points) {
+  const arr = new Float32Array(points.flat());
+  line.geometry.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+}
+
+// 预测轨迹
+function calcPredict() {
+  const pts = [];
+  let lng = droneLng, lat = droneLat;
+  for (let i = 0; i < 12; i++) {
+    lng += moveStep;
+    lat += latStep;
+    const p = lngLatToWorld(lng, lat);
+    pts.push([p.x, p.y, p.z]);
+  }
+  updateLine(predictLine, pts);
+}
+
+// ========== 动画 ==========
+function animate() {
+  requestAnimationFrame(animate);
+
+  droneLng += moveStep;
+  droneLat += latStep;
+  const pos = lngLatToWorld(droneLng, droneLat, droneAlt);
+  drone.position.copy(pos);
+
+  historyPoints.push([pos.x, pos.y, pos.z]);
+  if (historyPoints.length > MAX_HISTORY) historyPoints.shift();
+  updateLine(historyLine, historyPoints);
+
+  calcPredict();
+  renderer.render(scene, camera);
+}
+
+// 固定三维视角（真正3D效果）
+camera.position.set(50, 110, 70);
+camera.lookAt(0, 40, 0);
+
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
